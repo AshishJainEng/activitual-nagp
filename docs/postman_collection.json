@@ -1,0 +1,55 @@
+{
+  "info": {
+    "name": "Activityual AWS API",
+    "description": "Postman collection for the five Activityual Spring Boot microservices behind the AWS Application Load Balancer.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "https://d1234567890.cloudfront.net", "type": "string" },
+    { "key": "jwtToken", "value": "", "type": "string" },
+    { "key": "userId", "value": "maya", "type": "string" },
+    { "key": "habitId", "value": "1", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "1 - auth-service (8081)", "item": [
+        { "name": "Register", "request": { "method": "POST", "header": [{"key":"Content-Type","value":"application/json"}], "body": {"mode":"raw","raw":"{\n  \"username\": \"maya\",\n  \"email\": \"maya@example.com\",\n  \"password\": \"StrongPassword123!\"\n}"}, "url": {"raw":"{{baseUrl}}/api/auth/register","host":["{{baseUrl}}"],"path":["api","auth","register"]} }, "response": [] },
+        { "name": "Login", "request": { "method": "POST", "header": [{"key":"Content-Type","value":"application/json"}], "body": {"mode":"raw","raw":"{\n  \"username\": \"maya\",\n  \"password\": \"StrongPassword123!\"\n}"}, "url": {"raw":"{{baseUrl}}/api/auth/login","host":["{{baseUrl}}"],"path":["api","auth","login"]} }, "response": [] },
+        { "name": "Validate Token", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"}], "url": {"raw":"{{baseUrl}}/api/auth/validate","host":["{{baseUrl}}"],"path":["api","auth","validate"]} }, "response": [] }
+      ]
+    },
+    {
+      "name": "2 - activity-service (8082)", "item": [
+        { "name": "Create Activity", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"},{"key":"Content-Type","value":"application/json"}], "body": {"mode":"raw","raw":"{\n  \"userId\": \"{{userId}}\",\n  \"title\": \"Morning Reading\",\n  \"frequency\": \"DAILY\",\n  \"category\": \"LEARNING\",\n  \"notes\": \"Read for 20 minutes before breakfast\"\n}"}, "url": {"raw":"{{baseUrl}}/api/activities","host":["{{baseUrl}}"],"path":["api","activities"]} }, "response": [] },
+        { "name": "List Activities", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"}], "url": {"raw":"{{baseUrl}}/api/activities","host":["{{baseUrl}}"],"path":["api","activities"]} }, "response": [] },
+        { "name": "Filter Activities by Category", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"}], "url": {"raw":"{{baseUrl}}/api/activities?category=LEARNING","host":["{{baseUrl}}"],"path":["api","activities"],"query":[{"key":"category","value":"LEARNING"}] } }, "response": [] },
+        { "name": "Get Activity by ID", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"}], "url": {"raw":"{{baseUrl}}/api/activities/{{habitId}}","host":["{{baseUrl}}"],"path":["api","activities","{{habitId}}"]} }, "response": [] },
+        { "name": "Update Activity", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"},{"key":"Content-Type","value":"application/json"}], "body": {"mode":"raw","raw":"{\n  \"userId\": \"{{userId}}\",\n  \"title\": \"Morning Reading\",\n  \"frequency\": \"WEEKLY\",\n  \"category\": \"LEARNING\",\n  \"notes\": \"Read for 30 minutes each morning\"\n}"}, "url": {"raw":"{{baseUrl}}/api/activities/{{habitId}}","host":["{{baseUrl}}"],"path":["api","activities","{{habitId}}"]} }, "response": [] },
+        { "name": "Delete Activity", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"}], "url": {"raw":"{{baseUrl}}/api/activities/{{habitId}}","host":["{{baseUrl}}"],"path":["api","activities","{{habitId}}"]} }, "response": [] }
+      ]
+    },
+    {
+      "name": "3 - tracking-service (8083)", "item": [
+        { "name": "Log COMPLETED", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"},{"key":"Content-Type","value":"application/json"}], "body": {"mode":"raw","raw":"{\n  \"userId\": \"{{userId}}\",\n  \"habitId\": {{habitId}},\n  \"habitTitle\": \"Morning Reading\",\n  \"status\": \"COMPLETED\",\n  \"notes\": \"Completed the reading session\",\n  \"loggedAt\": \"2026-12-01T08:15:00\"\n}"}, "url": {"raw":"{{baseUrl}}/api/tracking","host":["{{baseUrl}}"],"path":["api","tracking"]} }, "response": [] },
+        { "name": "Log DONE", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"},{"key":"Content-Type","value":"application/json"}], "body": {"mode":"raw","raw":"{\n  \"userId\": \"{{userId}}\",\n  \"habitId\": {{habitId}},\n  \"habitTitle\": \"Morning Reading\",\n  \"status\": \"DONE\",\n  \"notes\": \"Alternate completion status\",\n  \"loggedAt\": \"2026-12-01T08:20:00\"\n}"}, "url": {"raw":"{{baseUrl}}/api/tracking","host":["{{baseUrl}}"],"path":["api","tracking"]} }, "response": [] },
+        { "name": "Log MISSED", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"},{"key":"Content-Type","value":"application/json"}], "body": {"mode":"raw","raw":"{\n  \"userId\": \"{{userId}}\",\n  \"habitId\": 2,\n  \"habitTitle\": \"Evening Workout\",\n  \"status\": \"MISSED\",\n  \"notes\": \"Skipped due to a late meeting\",\n  \"loggedAt\": \"2026-12-01T19:10:00\"\n}"}, "url": {"raw":"{{baseUrl}}/api/tracking","host":["{{baseUrl}}"],"path":["api","tracking"]} }, "response": [] },
+        { "name": "Get User Logs", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"}], "url": {"raw":"{{baseUrl}}/api/tracking","host":["{{baseUrl}}"],"path":["api","tracking"]} }, "response": [] },
+        { "name": "Get Habit Logs", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"}], "url": {"raw":"{{baseUrl}}/api/tracking/habit/{{habitId}}","host":["{{baseUrl}}"],"path":["api","tracking","habit","{{habitId}}"]} }, "response": [] }
+      ]
+    },
+    {
+      "name": "4 - analytics-service (8084)", "item": [
+        { "name": "Trigger Activity Completed Event", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"},{"key":"Content-Type","value":"application/json"}], "body": {"mode":"raw","raw":"{\n  \"source\": \"com.activityual.tracking\",\n  \"detail-type\": \"ActivityCompleted\",\n  \"detail\": {\n    \"userId\": \"{{userId}}\",\n    \"habitId\": {{habitId}},\n    \"habitTitle\": \"Morning Reading\",\n    \"status\": \"COMPLETED\",\n    \"loggedAt\": \"2026-12-01T08:15:00\",\n    \"history\": [\n      {\"habitTitle\":\"Morning Reading\",\"status\":\"COMPLETED\",\"loggedAt\":\"2026-12-01T08:15:00\"},\n      {\"habitTitle\":\"Evening Workout\",\"status\":\"MISSED\",\"loggedAt\":\"2026-12-01T19:10:00\"}\n    ]\n  }\n}"}, "url": {"raw":"{{baseUrl}}/api/events/activity-completed","host":["{{baseUrl}}"],"path":["api","events","activity-completed"]} }, "response": [] },
+        { "name": "Get Analytics", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"}], "url": {"raw":"{{baseUrl}}/api/analytics","host":["{{baseUrl}}"],"path":["api","analytics"]} }, "response": [] },
+        { "name": "Get Analytics by User ID", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"}], "url": {"raw":"{{baseUrl}}/api/analytics/{{userId}}","host":["{{baseUrl}}"],"path":["api","analytics","{{userId}}"]} }, "response": [] }
+      ]
+    },
+    {
+      "name": "5 - recommendation-service (8085)", "item": [
+        { "name": "Sync Recommendation", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"},{"key":"Content-Type","value":"application/json"}], "body": {"mode":"raw","raw":"{\n  \"userId\": \"{{userId}}\",\n  \"recommendedTimeWindow\": \"08:00 - 09:00\",\n  \"peakHour\": 8,\n  \"timingSuggestion\": \"You complete most activities between 08:00 - 09:00. Schedule your highest-priority habit in this window.\",\n  \"frequencySuggestion\": \"Complete activities on 5 days per week; missed sessions are lower priority than consistency.\",\n  \"focusHabit\": \"Morning Reading\",\n  \"generatedAt\": \"2026-12-01T19:15:00Z\"\n}"}, "url": {"raw":"{{baseUrl}}/api/recommendations/sync","host":["{{baseUrl}}"],"path":["api","recommendations","sync"]} }, "response": [] },
+        { "name": "Get Recommendations", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"}], "url": {"raw":"{{baseUrl}}/api/recommendations","host":["{{baseUrl}}"],"path":["api","recommendations"]} }, "response": [] },
+        { "name": "Get Recommendations by User ID", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{jwtToken}}"}], "url": {"raw":"{{baseUrl}}/api/recommendations/{{userId}}","host":["{{baseUrl}}"],"path":["api","recommendations","{{userId}}"]} }, "response": [] }
+      ]
+    }
+  ]
+}

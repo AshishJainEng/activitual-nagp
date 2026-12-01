@@ -23,6 +23,14 @@ activityual/
 
 ---
 
+## Case Study Documentation
+
+- [Postman Collection](docs/postman_collection.json) — importable API collection for all five services
+- [User Walkthrough](docs/USER_WALKTHROUGH.md) — complete registration-to-recommendations scenario
+- [Network Architecture](docs/NETWORK_ARCHITECTURE.md) — AWS VPC, security, event, and data flow diagrams
+
+---
+
 ## Services & Data Stores
 
 | Component | Port | Responsibility | Persistence |
