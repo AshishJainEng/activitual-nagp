@@ -190,6 +190,20 @@ resource "aws_lb_listener" "http" {
   }
 }
 
+resource "aws_iam_role_policy" "ecs_execution_secrets" {
+  name = "activityual-ecs-secrets-access"
+  role = aws_iam_role.ecs_execution_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["secretsmanager:GetSecretValue"]
+      Resource = aws_secretsmanager_secret.app_secrets.arn
+    }]
+  })
+}
+
 resource "aws_lb_listener_rule" "auth_rule" {
   listener_arn = aws_lb_listener.http.arn
   priority     = 10
@@ -217,7 +231,7 @@ resource "aws_lb_listener_rule" "activity_rule" {
 
   condition {
     path_pattern {
-      values = ["/api/activities*"]
+      values = ["/api/activities/*"]
     }
   }
 }
@@ -233,7 +247,7 @@ resource "aws_lb_listener_rule" "tracking_rule" {
 
   condition {
     path_pattern {
-      values = ["/api/tracking*"]
+      values = ["/api/tracking/*"]
     }
   }
 }
@@ -249,7 +263,7 @@ resource "aws_lb_listener_rule" "analytics_rule" {
 
   condition {
     path_pattern {
-      values = ["/api/analytics*"]
+      values = ["/api/analytics/*", "/api/events/*"]
     }
   }
 }
@@ -265,7 +279,7 @@ resource "aws_lb_listener_rule" "recommendation_rule" {
 
   condition {
     path_pattern {
-      values = ["/api/recommendations*"]
+      values = ["/api/recommendations/*"]
     }
   }
 }
@@ -282,10 +296,14 @@ locals {
       port         = 8081
       target_group = aws_lb_target_group.auth.arn
       env = [
-        { name = "DB_URL", value = "jdbc:mysql://${aws_db_instance.auth.endpoint}/activityual_auth?useSSL=true&serverTimezone=UTC" },
-        { name = "DB_USERNAME", value = var.db_username },
-        { name = "DB_PASSWORD", value = var.db_password },
-        { name = "JWT_SECRET", value = var.jwt_secret }
+        { name = "RDS_ENDPOINT", value = aws_db_instance.auth.address },
+        { name = "RDS_DB_NAME", value = "activityual_auth" },
+        { name = "AWS_REGION", value = var.aws_region }
+      ]
+      secrets = [
+        { name = "RDS_USERNAME", valueFrom = "${aws_secretsmanager_secret.app_secrets.arn}:DB_USERNAME::" },
+        { name = "RDS_PASSWORD", valueFrom = "${aws_secretsmanager_secret.app_secrets.arn}:DB_PASSWORD::" },
+        { name = "JWT_SECRET", valueFrom = "${aws_secretsmanager_secret.app_secrets.arn}:JWT_SECRET::" }
       ]
     }
     activity = {
@@ -293,12 +311,14 @@ locals {
       port         = 8082
       target_group = aws_lb_target_group.activity.arn
       env = [
-        { name = "DB_URL", value = "jdbc:mysql://${aws_db_instance.activity.endpoint}/activityual_activity?useSSL=true&serverTimezone=UTC" },
-        { name = "DB_USERNAME", value = var.db_username },
-        { name = "DB_PASSWORD", value = var.db_password },
-        { name = "JWT_SECRET", value = var.jwt_secret },
-        { name = "DB_DRIVER", value = "com.mysql.cj.jdbc.Driver" },
-        { name = "DB_DIALECT", value = "org.hibernate.dialect.MySQLDialect" }
+        { name = "RDS_ENDPOINT", value = aws_db_instance.activity.address },
+        { name = "RDS_DB_NAME", value = "activityual_activity" },
+        { name = "AWS_REGION", value = var.aws_region }
+      ]
+      secrets = [
+        { name = "RDS_USERNAME", valueFrom = "${aws_secretsmanager_secret.app_secrets.arn}:DB_USERNAME::" },
+        { name = "RDS_PASSWORD", valueFrom = "${aws_secretsmanager_secret.app_secrets.arn}:DB_PASSWORD::" },
+        { name = "JWT_SECRET", valueFrom = "${aws_secretsmanager_secret.app_secrets.arn}:JWT_SECRET::" }
       ]
     }
     tracking = {
@@ -306,12 +326,16 @@ locals {
       port         = 8083
       target_group = aws_lb_target_group.tracking.arn
       env = [
-        { name = "DB_URL", value = "jdbc:mysql://${aws_db_instance.tracking.endpoint}/activityual_tracking?useSSL=true&serverTimezone=UTC" },
-        { name = "DB_USERNAME", value = var.db_username },
-        { name = "DB_PASSWORD", value = var.db_password },
-        { name = "JWT_SECRET", value = var.jwt_secret },
-        { name = "AWS_REGION", value = var.aws_region },
-        { name = "EVENTBRIDGE_BUS_NAME", value = aws_cloudwatch_event_bus.activityual.name }
+        { name = "RDS_ENDPOINT", value = aws_db_instance.tracking.address },
+        { name = "RDS_DB_NAME", value = "activityual_tracking" },
+        { name = "EVENTBRIDGE_BUS_NAME", value = aws_cloudwatch_event_bus.activityual.name },
+        { name = "ANALYTICS_EVENT_ENDPOINT", value = "http://${aws_lb.alb.dns_name}/api/events/activity-completed" },
+        { name = "AWS_REGION", value = var.aws_region }
+      ]
+      secrets = [
+        { name = "RDS_USERNAME", valueFrom = "${aws_secretsmanager_secret.app_secrets.arn}:DB_USERNAME::" },
+        { name = "RDS_PASSWORD", valueFrom = "${aws_secretsmanager_secret.app_secrets.arn}:DB_PASSWORD::" },
+        { name = "JWT_SECRET", valueFrom = "${aws_secretsmanager_secret.app_secrets.arn}:JWT_SECRET::" }
       ]
     }
     analytics = {
@@ -319,9 +343,12 @@ locals {
       port         = 8084
       target_group = aws_lb_target_group.analytics.arn
       env = [
-        { name = "JWT_SECRET", value = var.jwt_secret },
         { name = "AWS_REGION", value = var.aws_region },
-        { name = "DYNAMODB_ANALYTICS_TABLE", value = aws_dynamodb_table.analytics.name }
+        { name = "DYNAMODB_ANALYTICS_TABLE", value = aws_dynamodb_table.analytics.name },
+        { name = "RECOMMENDATION_SYNC_ENDPOINT", value = "http://${aws_lb.alb.dns_name}/api/recommendations/sync" }
+      ]
+      secrets = [
+        { name = "JWT_SECRET", valueFrom = "${aws_secretsmanager_secret.app_secrets.arn}:JWT_SECRET::" }
       ]
     }
     recommendation = {
@@ -329,9 +356,11 @@ locals {
       port         = 8085
       target_group = aws_lb_target_group.recommendation.arn
       env = [
-        { name = "JWT_SECRET", value = var.jwt_secret },
         { name = "AWS_REGION", value = var.aws_region },
         { name = "DYNAMODB_RECOMMENDATIONS_TABLE", value = aws_dynamodb_table.recommendations.name }
+      ]
+      secrets = [
+        { name = "JWT_SECRET", valueFrom = "${aws_secretsmanager_secret.app_secrets.arn}:JWT_SECRET::" }
       ]
     }
   }
@@ -351,7 +380,7 @@ resource "aws_ecs_task_definition" "services" {
   container_definitions = jsonencode([
     {
       name      = each.value.name
-      image     = "${var.ecr_registry}/${each.value.name}:${var.image_tag}"
+      image     = "${aws_ecr_repository.services[each.value.name].repository_url}:${var.image_tag}"
       essential = true
       portMappings = [
         {
@@ -360,6 +389,7 @@ resource "aws_ecs_task_definition" "services" {
         }
       ]
       environment = each.value.env
+      secrets     = each.value.secrets
       logConfiguration = {
         logDriver = "awslogs"
         options = {

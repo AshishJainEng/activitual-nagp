@@ -79,8 +79,8 @@ resource "aws_network_acl" "private_data" {
     rule_no    = 100
     action     = "allow"
     protocol   = "tcp"
-    from_port  = 5432
-    to_port    = 5432
+    from_port  = 3306
+    to_port    = 3306
     cidr_block = var.vpc_cidr
   }
 

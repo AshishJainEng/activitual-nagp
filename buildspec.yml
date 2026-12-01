@@ -1,0 +1,24 @@
+version: 0.2
+
+phases:
+  pre_build:
+    commands:
+      - echo Logging in to Amazon ECR
+      - AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+      - AWS_REGION=${AWS_DEFAULT_REGION:-$AWS_REGION}
+      - export ECR_REGISTRY="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+      - aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+  build:
+    commands:
+      - |
+        set -e
+        SERVICES="auth-service activity-service tracking-service analytics-service recommendation-service"
+        for SERVICE in $SERVICES; do
+          echo "Building $SERVICE"
+          cd "services/$SERVICE"
+          chmod +x mvnw
+          ./mvnw clean package -DskipTests
+          docker build -t "$ECR_REGISTRY/$SERVICE:latest" .
+          docker push "$ECR_REGISTRY/$SERVICE:latest"
+          cd "$CODEBUILD_SRC_DIR"
+        done

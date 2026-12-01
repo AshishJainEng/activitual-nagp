@@ -1,5 +1,5 @@
 resource "aws_cloudwatch_event_bus" "activityual" {
-  name = "activityual-events"
+  name = "activityual-event-bus"
 }
 
 resource "aws_iam_role" "lambda_exec" {
@@ -7,15 +7,13 @@ resource "aws_iam_role" "lambda_exec" {
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Action = "sts:AssumeRole"
-        Effect = "Allow"
-        Principal = {
-          Service = "lambda.amazonaws.com"
-        }
+    Statement = [{
+      Action = "sts:AssumeRole"
+      Effect = "Allow"
+      Principal = {
+        Service = "lambda.amazonaws.com"
       }
-    ]
+    }]
   })
 }
 
@@ -27,34 +25,13 @@ resource "aws_iam_policy" "lambda_policy" {
     Statement = [
       {
         Effect = "Allow"
-        Action = [
-          "logs:CreateLogGroup",
-          "logs:CreateLogStream",
-          "logs:PutLogEvents"
-        ]
+        Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "arn:aws:logs:*:*:*"
       },
       {
         Effect = "Allow"
-        Action = [
-          "dynamodb:PutItem",
-          "dynamodb:GetItem",
-          "dynamodb:UpdateItem",
-          "dynamodb:Query"
-        ]
-        Resource = [
-          aws_dynamodb_table.analytics.arn,
-          aws_dynamodb_table.recommendations.arn
-        ]
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          "ec2:CreateNetworkInterface",
-          "ec2:DescribeNetworkInterfaces",
-          "ec2:DeleteNetworkInterface"
-        ]
-        Resource = "*"
+        Action = ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Query"]
+        Resource = [aws_dynamodb_table.analytics.arn, aws_dynamodb_table.recommendations.arn]
       }
     ]
   })
@@ -67,7 +44,7 @@ resource "aws_iam_role_policy_attachment" "lambda_attach" {
 
 resource "aws_security_group" "lambda_sg" {
   name        = "activityual-lambda-sg"
-  description = "Security group for analytics compute lambda"
+  description = "Security group for analytics Lambda"
   vpc_id      = aws_vpc.main.id
 
   egress {
@@ -78,31 +55,42 @@ resource "aws_security_group" "lambda_sg" {
   }
 }
 
+resource "null_resource" "analytics_package" {
+  triggers = {
+    pom   = filesha256("${path.module}/../../services/analytics-service/pom.xml")
+    source = filesha256("${path.module}/../../services/analytics-service/src/main/java/com/activityual/analytics/lambda/AnalyticsLambdaHandler.java")
+  }
+
+  provisioner "local-exec" {
+    working_dir = "${path.module}/../../services/analytics-service"
+    command     = "chmod +x mvnw; ./mvnw clean package -DskipTests"
+  }
+}
+
+locals {
+  analytics_lambda_jar = "${path.module}/../../services/analytics-service/target/analytics-service-0.0.1-SNAPSHOT.jar"
+}
+
 resource "aws_lambda_function" "analytics_processor" {
   function_name    = "activityual-analytics-processor"
   role             = aws_iam_role.lambda_exec.arn
-  handler          = "com.activityual.lambda.AnalyticsLambdaHandler::handleRequest"
+  handler          = "com.activityual.analytics.lambda.AnalyticsLambdaHandler::handleRequest"
   runtime          = "java21"
   timeout          = 30
   memory_size      = 512
-  filename         = "${path.module}/../../services/analytics-lambda/target/analytics-lambda-1.0.0.jar"
-  source_code_hash = fileexists("${path.module}/../../services/analytics-lambda/target/analytics-lambda-1.0.0.jar") ? filebase64sha256("${path.module}/../../services/analytics-lambda/target/analytics-lambda-1.0.0.jar") : null
-
-  vpc_config {
-    subnet_ids         = aws_subnet.private_app[*].id
-    security_group_ids = [aws_security_group.lambda_sg.id]
-  }
+  filename         = local.analytics_lambda_jar
+  source_code_hash = fileexists(local.analytics_lambda_jar) ? filebase64sha256(local.analytics_lambda_jar) : null
 
   environment {
     variables = {
-      AWS_REGION                    = var.aws_region
-      DYNAMODB_ANALYTICS_TABLE      = aws_dynamodb_table.analytics.name
+      AWS_REGION                     = var.aws_region
+      DYNAMODB_ANALYTICS_TABLE       = aws_dynamodb_table.analytics.name
       DYNAMODB_RECOMMENDATIONS_TABLE = aws_dynamodb_table.recommendations.name
-      DB_URL                        = "jdbc:mysql://${aws_db_instance.tracking.endpoint}/activityual_tracking?useSSL=true&serverTimezone=UTC"
-      DB_USERNAME                   = var.db_username
-      DB_PASSWORD                   = var.db_password
+      RECOMMENDATION_SYNC_ENDPOINT   = "http://${aws_lb.alb.dns_name}/api/recommendations/sync"
     }
   }
+
+  depends_on = [null_resource.analytics_package]
 }
 
 resource "aws_cloudwatch_event_rule" "activity_completed_rule" {
@@ -110,8 +98,8 @@ resource "aws_cloudwatch_event_rule" "activity_completed_rule" {
   event_bus_name = aws_cloudwatch_event_bus.activityual.name
 
   event_pattern = jsonencode({
-    source      = ["activityual.tracking"]
-    detail-type = ["ActivityCompleted", "ActivityLogged"]
+    source      = ["com.activityual.tracking"]
+    detail-type = ["ActivityCompleted"]
   })
 }
 

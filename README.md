@@ -16,7 +16,6 @@ activityual/
 │   ├── tracking-service/         # Port 8083 - Daily status logs + EventBridge event publisher
 │   ├── analytics-service/        # Port 8084 - Event handler, streak/consistency math, DynamoDB store
 │   ├── recommendation-service/   # Port 8085 - Peak-hour & frequency suggestions, DynamoDB store
-│   └── analytics-lambda/         # Standalone AWS Lambda handler package
 ├── frontend/                     # SvelteKit UI (Svelte 5 runes + native custom elements)
 ├── components-stencil/           # Reusable Stencil web components (<streak-badge-stencil>)
 └── infrastructure/terraform/     # VPC, ALB, ECS, ECR, RDS, DynamoDB, EventBridge, S3/CloudFront
@@ -91,37 +90,116 @@ Open `http://localhost:5173`.
 
 ---
 
-## AWS Infrastructure (`infrastructure/terraform`)
+## AWS Deployment (CloudShell + AWS CodeBuild)
 
-The Terraform configuration provisions the cloud environment across isolated network tiers:
+No local Docker Desktop or local AWS/Terraform CLI is required. Deploy from the AWS Console browser, using **AWS CloudShell** for source checkout and Terraform, and **AWS CodeBuild** for Maven builds and Docker image pushes.
 
-- **Networking & Edge:** VPC split into public, private application, and private data subnets; Security Groups and Network ACLs; public Application Load Balancer routing `/api/*` paths to private ECS tasks; S3 + CloudFront for static frontend hosting.
-- **Compute & Containers:** Private ECR repositories, ECS Fargate services with auto scaling, and AWS Lambda triggered by an EventBridge custom bus rule.
-- **Data & Security:** RDS MySQL in private data subnets, DynamoDB tables for analytics/recommendation reads, Secrets Manager for database/JWT credentials, least-privilege IAM task roles, and CloudWatch log groups/alarms.
+The deployed topology contains:
+
+- Five private ECS Fargate services: `auth-service`, `activity-service`, `tracking-service`, `analytics-service`, and `recommendation-service`.
+- Three private RDS for MySQL 8.0 databases: `activityual_auth`, `activityual_activity`, and `activityual_tracking` on port `3306`.
+- DynamoDB tables `ActivityAnalytics` and `ActivityRecommendations`, both partitioned by `userId` (`S`).
+- A public ALB routing `/api/auth/*`, `/api/activities/*`, `/api/tracking/*`, `/api/analytics/*`, `/api/events/*`, and `/api/recommendations/*`.
+- An `activityual-event-bus` EventBridge bus and Lambda processor for source `com.activityual.tracking` / detail type `ActivityCompleted`.
+- S3 + CloudFront for the SvelteKit static build and Secrets Manager for RDS/JWT credentials.
+
+### 1. Create backend state resources and clone in CloudShell
+
+Open **AWS Console → CloudShell** (Linux). Create an S3 bucket for remote state and replace the region/bucket only if needed:
+
+```bash
+aws s3 mb s3://activityual-terraform-state --region us-east-1
+git clone <YOUR_REPOSITORY_URL> activityual-java
+cd activityual-java
+```
+
+If the repository is already cloned, use `cd activityual-java` and verify the root contains `services/`, `frontend/`, `infrastructure/terraform/`, and `buildspec.yml`.
+
+### 2. Install Terraform and package the Lambda jar
+
+In CloudShell, package the analytics service once; Terraform's `null_resource` also packages it when Maven inputs change:
+
+```bash
+cd services/analytics-service
+chmod +x mvnw
+./mvnw clean package -DskipTests
+cd ../..
+```
+
+Install Terraform in CloudShell if it is not already available, for example with `sudo yum install -y terraform` or by downloading a pinned Terraform release.
+
+### 3. Create ECR repositories
+
+Terraform creates the exact repository names, but they can also be created explicitly before the first CodeBuild run:
+
+```bash
+AWS_REGION=$(aws configure get region)
+for SERVICE in auth-service activity-service tracking-service analytics-service recommendation-service; do
+  aws ecr describe-repositories --repository-names "$SERVICE" --region "$AWS_REGION" >/dev/null 2>&1 || \
+  aws ecr create-repository --repository-name "$SERVICE" --region "$AWS_REGION"
+done
+```
+
+### 4. Configure and run Terraform in CloudShell
+
+Choose a strong database password and at least a 32-character JWT secret:
 
 ```bash
 cd infrastructure/terraform
 terraform init
-terraform plan
-terraform apply
+terraform plan \
+  -var="db_password=<YOUR_STRONG_RDS_PASSWORD>" \
+  -var="jwt_secret=<YOUR_STRONG_32_PLUS_CHARACTER_JWT_SECRET>"
+terraform apply \
+  -var="db_password=<YOUR_STRONG_RDS_PASSWORD>" \
+  -var="jwt_secret=<YOUR_STRONG_32_PLUS_CHARACTER_JWT_SECRET>"
+terraform validate
+terraform output
 ```
 
----
+Keep secret values out of source control. Terraform stores database and JWT credentials in AWS Secrets Manager and passes them to ECS through task execution secrets.
 
-## Architectural Notes & Trade-Offs
+### 5. Build and push images with AWS CodeBuild
 
-- **Polyglot Persistence (RDS + DynamoDB):** User accounts, habits, and raw tracking logs require relational integrity and ordered history queries, so they live in MySQL. Precomputed analytics and recommendations are keyed solely by `userId` and read frequently on dashboard loads, making DynamoDB key-value lookups a better fit.
-- **Asynchronous Event Decoupling:** Computing streaks and hourly histograms inline during a check-in would slow down write latency and tightly couple `tracking-service` to analytics schemas. Emitting `ActivityCompleted` events decouples write paths from aggregation logic.
-- **Stateless JWT Verification:** Each microservice verifies HS256 token signatures locally via a lightweight `HandlerInterceptor` rather than making a synchronous network hop to `auth-service` on every request.
+In the AWS Console:
 
-## Running with Docker Compose
+1. Open **CodeBuild → Build projects → Create build project**.
+2. Connect the project to the source repository/branch containing this project.
+3. Set **Operating system: Amazon Linux 2023**, **Runtime(s): Standard**, and enable **Docker-in-Docker** / privileged mode.
+4. Use the repository root as the source directory and set **Buildspec** to `buildspec.yml`.
+5. Select an IAM role with `AmazonEC2ContainerRegistryPowerUser` and source-repository read access.
+6. Start the build. `buildspec.yml` runs `chmod +x mvnw && ./mvnw clean package -DskipTests` for all five services and pushes `:latest` images to ECR.
 
-Start the three MySQL databases, DynamoDB Local, all five Spring Boot services, and the SvelteKit frontend together:
+The build requires no local Docker installation. ECS uses the resulting ECR URLs; Terraform's `image_tag` defaults to `latest`.
+
+If CodeBuild runs before the first `terraform apply`, ECR repositories are not yet present. Run Terraform once to create infrastructure/ECR, start CodeBuild, then run `terraform apply` again to create or update ECS task definitions.
+
+### 6. Build and sync the SvelteKit frontend
+
+Node builds can run in CloudShell:
 
 ```bash
-docker-compose up --build
+cd "$HOME/activityual-java/frontend"
+npm install
+npm run build
+
+cd ..
+FRONTEND_BUCKET=$(terraform -chdir=infrastructure/terraform output -raw frontend_bucket_name)
+aws s3 sync frontend/build/ "s3://$FRONTEND_BUCKET" --delete
+
+CLOUDFRONT_DOMAIN=$(terraform -chdir=infrastructure/terraform output -raw cloudfront_domain_name)
+printf 'https://%s\n' "$CLOUDFRONT_DOMAIN"
 ```
 
-- **Frontend UI:** `http://localhost:5173`
-- **Microservices:** `8081` (Auth), `8082` (Activity), `8083` (Tracking), `8084` (Analytics), `8085` (Recommendation)
-- **Databases:** MySQL instances on ports `3306`, `3307`, and `3308`; DynamoDB Local on port `8000`
+The frontend and `/api/*` traffic share the CloudFront distribution. API cache behavior forwards requests to the ALB.
+
+### Terraform outputs
+
+```bash
+terraform -chdir=infrastructure/terraform output
+terraform -chdir=infrastructure/terraform output -raw alb_dns_name
+terraform -chdir=infrastructure/terraform output -raw cloudfront_domain_name
+terraform -chdir=infrastructure/terraform output -raw frontend_bucket_name
+terraform -chdir=infrastructure/terraform output -json ecr_repository_urls
+terraform -chdir=infrastructure/terraform output -json rds_endpoints
+```

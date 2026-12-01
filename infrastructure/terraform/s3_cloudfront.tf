@@ -1,5 +1,7 @@
+data "aws_caller_identity" "current" {}
+
 resource "aws_s3_bucket" "frontend" {
-  bucket        = "activityual-frontend-hosting-${var.environment}"
+  bucket        = "activityual-frontend-${var.environment}-${data.aws_caller_identity.current.account_id}"
   force_destroy = true
 }
 
@@ -127,4 +129,9 @@ output "cloudfront_domain_name" {
 
 output "alb_dns_name" {
   value = aws_lb.alb.dns_name
+}
+
+output "frontend_bucket_name" {
+  description = "S3 bucket containing the built SvelteKit static frontend"
+  value       = aws_s3_bucket.frontend.id
 }
