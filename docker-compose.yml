@@ -1,0 +1,147 @@
+services:
+  mysql-auth:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: activityual_auth
+      MYSQL_USER: activityual
+      MYSQL_PASSWORD: mysql
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-auth-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mysql-activity:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: activityual_activity
+      MYSQL_USER: activityual
+      MYSQL_PASSWORD: mysql
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-activity-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mysql-tracking:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: activityual_tracking
+      MYSQL_USER: activityual
+      MYSQL_PASSWORD: mysql
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3308:3306"
+    volumes:
+      - mysql-tracking-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  dynamodb-local:
+    image: amazon/dynamodb-local:latest
+    ports:
+      - "8000:8000"
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory"]
+
+  auth-service:
+    build: ./services/auth-service
+    ports:
+      - "8081:8081"
+    environment:
+      RDS_ENDPOINT: mysql-auth
+      RDS_DB_NAME: activityual_auth
+      RDS_USERNAME: activityual
+      RDS_PASSWORD: mysql
+      JWT_SECRET: activityual-super-secret-key-change-in-production-must-be-32-chars
+    depends_on:
+      mysql-auth:
+        condition: service_healthy
+
+  activity-service:
+    build: ./services/activity-service
+    ports:
+      - "8082:8082"
+    environment:
+      RDS_ENDPOINT: mysql-activity
+      RDS_DB_NAME: activityual_activity
+      RDS_USERNAME: activityual
+      RDS_PASSWORD: mysql
+      JWT_SECRET: activityual-super-secret-key-change-in-production-must-be-32-chars
+    depends_on:
+      mysql-activity:
+        condition: service_healthy
+
+  tracking-service:
+    build: ./services/tracking-service
+    ports:
+      - "8083:8083"
+    environment:
+      RDS_ENDPOINT: mysql-tracking
+      RDS_DB_NAME: activityual_tracking
+      RDS_USERNAME: activityual
+      RDS_PASSWORD: mysql
+      ANALYTICS_EVENT_ENDPOINT: http://analytics-service:8084/api/events/activity-completed
+      JWT_SECRET: activityual-super-secret-key-change-in-production-must-be-32-chars
+      AWS_REGION: us-east-1
+      EVENTBRIDGE_BUS_NAME: activityual-event-bus
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+    depends_on:
+      mysql-tracking:
+        condition: service_healthy
+      analytics-service:
+        condition: service_started
+
+  analytics-service:
+    build: ./services/analytics-service
+    ports:
+      - "8084:8084"
+    environment:
+      JWT_SECRET: activityual-super-secret-key-change-in-production-must-be-32-chars
+      AWS_REGION: us-east-1
+      DYNAMODB_ANALYTICS_TABLE: ActivityAnalytics
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      RECOMMENDATION_SYNC_ENDPOINT: http://recommendation-service:8085/api/recommendations/sync
+    depends_on:
+      - recommendation-service
+
+  recommendation-service:
+    build: ./services/recommendation-service
+    ports:
+      - "8085:8085"
+    environment:
+      JWT_SECRET: activityual-super-secret-key-change-in-production-must-be-32-chars
+      AWS_REGION: us-east-1
+      DYNAMODB_RECOMMENDATIONS_TABLE: ActivityRecommendations
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - auth-service
+      - activity-service
+      - tracking-service
+      - analytics-service
+      - recommendation-service
+
+volumes:
+  mysql-auth-data:
+  mysql-activity-data:
+  mysql-tracking-data:
